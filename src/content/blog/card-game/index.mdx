@@ -1,0 +1,89 @@
+---
+title: "Creating a Hexagonal Combat Cardgame"
+summary: ""
+date: "Jun 3 2025"
+draft: true
+tags:
+- Tutorial
+- Astro
+- Astro Sphere
+nav_depth: 2
+---
+
+{/*
+## Parry This!
+
+The game is called "Parry This!"
+
+The game has two components: first is the game board, which is a hexagonal grid where you have an avatar that moves around. The second is your deck of moves.
+
+It is a fighting game where each round you build a flow, and a flow is composed of 3 moments.
+
+Each moment you can place a card to do a move, or not. Then you and your opponent take turns flipping over your moves. Step moves you one tile, unless you are attacked. Parry blocks an attack and stops the attackers flow, and so on and so forth. The game is designed like a rock-paper-scissors type balance.
+
+There are 4 different weapon types:
+- Sword and Shield
+- Spear
+- Bow
+- Grimoire
+
+And each has 9 health, but different range and speed (how many cards they draw per turn)
+
+Current Decks
+```
+= SWORD AND SHIELD =
+Health: 9
+Speed: 3
+Range: 1
+
+Cards:
+  Step   (8) - Move one tile (Unless attacked)
+  Swing  (3)  - Attack for 2 damage (Unless blocked)
+  Bash   (4)  - Block an attack and attack for 1 damage (Unless blocked) (Parry will stop entire card)
+  Charge (3)  - Block an attack and move one tile
+  Parry  (3)  - Block an attack and stop opponent's flow (if you block an attack)
+
+= SPEAR =
+Health: 9
+Speed: 2
+Range: 2
+
+Cards:
+  Step  (8) - Move one tile (Unless attacked)
+  Jab   (5)  - Attack for 1 damage (Unless blocked)
+  Swing (2)  - Attack for 2 damage (Unless blocked)
+  Lunge (3)  - Move one tile and attack for 2 damage (Unless blocked) (Parry will stop entire card)
+  Parry (3)  - Block an attack and stop opponent's flow (if you block an attack)
+
+= BOW =
+Health: 9
+Speed: 2
+Range: 6
+
+Cards:
+  Step      (8)  - Move one tile (Unless attacked)
+  Shoot     (4)  - Attack for 1 damage (Unless blocked)
+  Quickshot (3)  - Move one tile and attack for 1 damage (Unless blocked) (Parry will stop entire card)
+  Dash      (3)  - Move one tile and draw a card (Unless attacked) (Being attacked will stop entire card)
+  Harass    (3)  - Attack for 1 damage and stop opponents flow (If you do damage)
+
+= GRIMOIRE =
+Health: 9
+Speed: 1
+Range: 4
+
+Cards:
+  Repel      (4) - Block an attack. If you do, move opponent 1 tile and stop opponents flow.
+  Shock      (5) - Attack for 2 damage. If the opponent blocks draw a card and stop opponents flow.
+  Teleport   (5) - If no opponent is adjacent to you, move to an open tile within range and draw a card.
+  Life Drain (4) - Attack for 1 damage this moment and each following moment. For each damage you do, draw a card.
+  Quake      (3) - Attack for 1 damage. Prevent all movement in your range this moment and each following moment.
+```
+
+Currently the Grimoire is super broken. It will need to be adjusted. Because of how easy it is to move, you can teleport one flow, and then just life drain or shock the next, and endlessly drain their health. Because you are drawing cards, you never really run into the issue of your speed.
+
+Quake is also kind of useless, because life drain does the exact same thing as quake, by virtue of doing damage each turn.
+
+Life drain should probably just be a one off 1 damage plus drawing if that does damage.
+
+*/}

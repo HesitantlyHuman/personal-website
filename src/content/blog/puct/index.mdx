@@ -70,3 +70,339 @@ TODO:
 ## Future Improvements
 - Current sampling of possible worlds and assignment of the likelihood of each possible world is still naive. We are considering lots of worlds that are not really that likely to be true, which means that we are not allowing ourselves to learn about the state of our opponents hands based on the things that they play. This means that our AI will diverge from optimal as the trick goes on, because at first, before anyone has played, the uniform distribution over the possible worlds is correct, but then becomes less correct as we get deeper. (I wonder if this would actually mean that keeping the same possible worlds from the top would actually be better? But then that would make our "simulation" of the opponents stronger than they should be, because they will inherently not consider worlds with incorrect information about the perspective player when the worlds were generated. Wait, dont we already have that problem with PUCT? But I guess the priors help us out a little bit. However, yes, it seems like the more rollouts we run, the more unnecessarily strong the opponents will get, because of this fact. So on one hand, doing PUCT leafs earliear will give us better world probabilities, but on the other hand, it will also leak more information to the opponents in our analysis.)
 - Setting it up so that it can train at the same time as it generates training examples.
+
+{/* Here are draft notes you can paste into your blog outline and refine later.
+
+## Integrating PUCT into the Solver
+
+The original Monte Carlo approach was based on sampling possible hidden-information worlds, running simulated games forward, and using the resulting values to estimate which action was best. This worked as a baseline, but it had a few structural problems: random or weakly guided rollouts had high variance, much of the compute was spent on unimportant branches, and the value estimates were difficult to reuse across equivalent states. The newer approach replaces this with a PUCT-style search over incomplete-information states, guided by an action-prior model rather than a value model.
+
+The high-level search now has two phases:
+
+1. **Full-tree phase:** near the root, the solver still explicitly expands possible actions across sampled worlds. This gives strong, low-variance estimates for the immediate decision.
+2. **PUCT phase:** after the configured full-tree depth, the solver switches to guided PUCT rollouts. This avoids the combinatorial explosion of fully expanding the game tree, while still giving much better rollouts than naive Monte Carlo.
+
+This gives a useful compromise: exact-ish local reasoning near the move we actually need to choose, and scalable approximate search deeper in the game.
+
+## Incomplete-Information Search
+
+The solver operates over incomplete information by sampling possible full-information worlds consistent with the current player’s observations. Each sampled world fills in the unknown opponent hands using the known hand sizes and remaining card counts.
+
+PUCT rollouts are then run inside those sampled worlds, but the transposition/cache keys are based on the **current player’s incomplete-information view**, not the full sampled world. This is important because different sampled worlds can collapse to the same player-visible situation. That means search statistics can be shared across hidden-world samples when they are strategically equivalent from the current player’s perspective.
+
+This makes the search more data-efficient than treating every sampled full-information world as completely separate.
+
+## Normalization and Rank Compression
+
+A major part of making caching work was normalizing states.
+
+The normalized incomplete-information state is current-player-relative. Player order is rotated so that the acting player is always player `0` in the normalized representation. This means that strategically equivalent states reached by different absolute players can map to the same cache key.
+
+Ranks are also compressed. Many ranks are strategically interchangeable depending on the current hand, opponent cards, and top set. The solver builds a `RankCompressionMap` for each state, maps original ranks into a compressed rank space, and stores PUCT statistics in that compressed action space.
+
+This produces several benefits:
+
+* More cache hits, because equivalent states collapse together.
+* Smaller/more consistent action spaces.
+* Better sharing of PUCT statistics across strategically equivalent positions.
+* Cleaner training targets for the prior model.
+
+Concrete actions still need to be decompressed before being applied to the real sampled world. This led to a cleaner distinction between compressed search actions and concrete game moves.
+
+## Newtypes and Type Safety
+
+The implementation added/strengthened newtypes such as:
+
+```rust
+RankCompressed<T>
+```
+
+This made it harder to accidentally mix compressed and uncompressed actions or states. That mattered because after rank compression was introduced, some values lived in original game coordinates while others lived in normalized/compressed coordinates.
+
+The newtype pattern helped enforce these boundaries:
+
+* `MoveID` versus `RankCompressed<MoveID>`
+* original action probabilities versus compressed action probabilities
+* normalized state values versus absolute world-player values
+
+This prevented a class of subtle bugs where compressed actions could accidentally be interpreted as concrete actions.
+
+## Zobrist Hashing
+
+The cache key was eventually changed from storing/copying the full normalized state to using a `ZobristHash`.
+
+The Zobrist table assigns random `u64` values to the relevant state features, then XORs them together to produce a compact hash. The hash includes the normalized player hand, opponent cards, hand sizes, passed flags, top set information, and other normalized state features.
+
+This reduced the cost of passing path keys around during rollouts. Instead of storing or copying a large normalized state for every visited node, the rollout path can store a compact key like:
+
+```rust
+ZobristHash(u64)
+```
+
+This was especially important because backpropagation needs to revisit all nodes on the rollout path.
+
+A useful debugging step was comparing the Zobrist-keyed cache against the normalized-state-keyed cache. When both produced the same hit-rate behavior, that confirmed that Zobrist hashing was not causing the search-dynamics change.
+
+## PUCT Node Design
+
+The first dense `PUCTNode` layout stored full arrays over the entire action space:
+
+* action priors for all actions
+* visit counts for all actions
+* accumulated values for all actions
+* originally, values for multiple players per action
+
+This made each node enormous, around 49 KB. Profiling with Samply showed that runtime was dominated by memory copying. The issue was not just explicit copies in the code; large by-value nodes were being moved through `Result`, closures, cache insertion, and cache internals.
+
+The node was redesigned into a sparse representation:
+
+```rust
+pub struct PUCTAction {
+    action: RankCompressed<MoveID>,
+    prior: f32,
+    visit_count: usize,
+    accumulated_value: f32,
+}
+
+pub struct PUCTNode {
+    actions: SmallVec<[PUCTAction; 4]>,
+    times_at_node: usize,
+}
+```
+
+This was a major performance win. Since most states only have a small number of valid actions, storing only valid actions is much cheaper than storing dense arrays over every possible move.
+
+After this change, the solver reached roughly **1 million PUCT nodes per second**, and the cache capacity could be increased significantly.
+
+## Samply Profiling and Cache Optimization
+
+Samply was used to find where the runtime was actually going. The biggest finding was that `_memcpy` dominated the profile when nodes were dense.
+
+Several hypotheses were tested:
+
+* copying the rollout path
+* copying normalized states
+* Zobrist hash overhead
+* `create_search_node`
+* cache insertion and movement
+* dense `PUCTNode` storage
+
+The path vector was reduced to small entries:
+
+```rust
+(action_index, PlayerID, ZobristHash)
+```
+
+This ruled out path storage as the main bottleneck. Boxing cache nodes also did not solve the issue, which suggested that the real problem was the dense node payload itself. Switching to sparse `SmallVec` action storage fixed the main memory-copy problem.
+
+This is an important implementation lesson: once the algorithm starts creating millions of nodes, even “normal” by-value movement of large structs becomes catastrophic.
+
+## PUCT Rollout Strategy
+
+PUCT rollouts now proceed by repeatedly:
+
+1. Creating the current player’s incomplete-information view from the sampled full-information world.
+2. Normalizing that view.
+3. Computing a Zobrist key.
+4. Looking up or creating a PUCT node.
+5. Selecting a compressed action using PUCT.
+6. Decompressing it back into a concrete move.
+7. Applying the move to the sampled world.
+8. Backpropagating values when the rollout terminates or is cut off.
+
+The PUCT score uses:
+
+```text
+Q(s, a) + C * prior(s, a) * sqrt(N(s)) / (1 + N(s, a))
+```
+
+The action prior comes from the heuristic/model. The accumulated action value is stored as a scalar from the current normalized player’s perspective.
+
+This keeps action selection cheap while still allowing the search to use the policy prior to guide exploration.
+
+## Training a Prior Model Instead of a Value Model
+
+A key design choice was to train an **action-prior model**, not a value model.
+
+The prior model predicts useful action probabilities from a normalized incomplete-information state. This is a better fit for the current solver because:
+
+* PUCT naturally consumes action priors.
+* The search itself can produce improved policy targets from visit counts.
+* Policy targets are local and easier to train than long-horizon multiplayer values.
+* Values in an incomplete-information multiplayer game are noisy and perspective-dependent.
+* A value model would need to learn hidden-information uncertainty, opponent behavior, and long-term placement outcomes all at once.
+
+The prior model only needs to learn which actions are promising from a state. PUCT can then use search to refine those suggestions.
+
+This creates a nice training loop:
+
+```text
+current prior model -> PUCT search -> improved action distribution -> train prior model
+```
+
+The search is effectively generating better policy labels than the model could produce on its own.
+
+## Full-Tree to PUCT Phase Transition
+
+The solver uses a hybrid approach:
+
+* The **full-tree phase** evaluates every legal root action across sampled worlds.
+* The **PUCT phase** handles deeper continuation values.
+
+This is better than pure PUCT from the root because the immediate decision is especially important. It is also better than full-tree search alone because full expansion becomes infeasible almost immediately.
+
+The full-tree layer produces an `ActionValueMatrix`, while PUCT estimates continuation values beyond the explicit expansion boundary.
+
+The depth transition is controlled by:
+
+```rust
+full_tree_depth
+```
+
+With `full_tree_depth = 1`, the root action is explicitly evaluated, and the resulting positions are passed to PUCT.
+
+## Shortening PUCT Rollouts
+
+Several strategies were added to prevent rollouts from always running to terminal states.
+
+### Minimum rollout depth
+
+The solver can require a rollout to reach a minimum depth before allowing heuristic or mature-node cutoffs. This prevents the search from cutting off too early before enough actual game progression has happened.
+
+Example:
+
+```rust
+puct_rollout_bounds: (20, 60)
+```
+
+Here, `20` acts as a minimum depth before certain cutoffs are allowed.
+
+### Maximum rollout depth
+
+The upper rollout bound prevents long tail rollouts from consuming too much time. If a rollout reaches the maximum depth, it can use a non-terminal estimate instead of forcing the game to finish.
+
+This is important because terminal rollouts can be long and high variance.
+
+### Mature-node cutoff
+
+PUCT nodes accumulate information over repeated visits. Once a node has been visited enough times, the search can treat that node as having a useful value estimate and stop the rollout early.
+
+This gives a natural soft stopping rule:
+
+```text
+if node is mature enough:
+    use node expectation as the rollout value
+```
+
+This is attractive because the search is already computing these statistics. No extra model call is needed.
+
+A bug to be careful about: node-level values are stored in normalized player coordinates. If a mature node returns a value estimate from inside a rollout, that estimate must be rotated back into absolute world-player coordinates before being returned/backpropagated.
+
+### Non-terminal value estimation
+
+When the rollout stops before a terminal state, the solver can estimate final placements by ordering players:
+
+1. Players who already went out, ordered by actual placement.
+2. Remaining players, ordered by current hand size.
+
+Then it converts those estimated placements into values using the same `place_to_value` / greediness function as the terminal evaluator.
+
+This gives a cheap fallback estimate when the search cuts off by depth rather than by terminal game completion.
+
+## Cache Hit Rate and Search Dynamics
+
+An important debugging discovery was that cache hit rate is not automatically “good” or “bad” by itself.
+
+When `times_at_node` was not being incremented correctly, the exploration term was effectively zero. The search became very greedy, repeated the same paths, and produced a high cache hit rate. But that was not true PUCT.
+
+After fixing `times_at_node`, the search explored more, created more unique nodes, and the cache hit rate dropped. That was expected. Later optimizations improved throughput and allowed a much larger cache, raising cache hit rate again without disabling exploration.
+
+So the cache hit rate needs to be interpreted together with:
+
+* nodes created
+* nodes visited
+* rollout length
+* exploration factor
+* cutoff frequency
+* output quality
+
+A lower cache hit rate can simply mean the search is exploring more honestly.
+
+## Why This Is Better Than the Previous Non-PUCT Monte Carlo Approach
+
+The older approach relied more heavily on direct Monte Carlo rollout/value estimation. That had several weaknesses:
+
+* Rollouts were less focused.
+* Random continuation policies produced noisy estimates.
+* Search effort was not concentrated on plausible or important actions.
+* There was less reuse between equivalent states.
+* Value estimation in incomplete information was expensive and unstable.
+* It was harder to generate good training targets.
+
+The PUCT approach improves this by:
+
+* using an action prior to guide search toward plausible actions;
+* caching normalized incomplete-information states;
+* sharing statistics across sampled hidden worlds;
+* using rank/player normalization to merge equivalent states;
+* producing policy targets from visit counts;
+* supporting early stopping through mature node expectations;
+* avoiding the need for an immediate value model;
+* combining exact local expansion with approximate deep search.
+
+The result is a search procedure that is both stronger and more useful for training.
+
+Instead of asking:
+
+```text
+“What is the value of this state from scratch?”
+```
+
+the solver asks:
+
+```text
+“Given this normalized incomplete-information state, which actions are worth exploring?”
+```
+
+Then PUCT turns that prior into an improved policy through search.
+
+## Additional Things Worth Mentioning
+
+A few other points are probably worth including in the blog post:
+
+### Action masking
+
+Invalid actions are masked throughout search and probability conversion. This is especially important with a fixed action space, because most actions are not legal in most states.
+
+### Compressed-to-concrete action conversion
+
+PUCT selects compressed `MoveID`s, but the sampled world must be updated with a concrete `game::Move`. This requires decompression through the `RankCompressionMap`, followed by conversion using the current hand.
+
+### Visit-count policy targets
+
+For training, the PUCT visit distribution may be more useful than just the best action. It contains information about close alternatives and action uncertainty.
+
+### Temperature
+
+Temperature is used when converting values into action probabilities. This gives a tunable way to make the modeled player more greedy or more stochastic.
+
+### Greediness
+
+The placement-to-value function includes a `greediness` exponent. This controls how strongly the solver prefers better placements over merely avoiding last place.
+
+### Profiling-driven development
+
+This was not just an algorithmic change. The final performance came from repeatedly profiling, forming hypotheses, and testing them. Samply was essential for finding that the bottleneck was memory movement from dense node storage rather than the obvious high-level search logic.
+
+### Future optimization directions
+
+Natural next steps include:
+
+* caching whole PUCT evaluation results, not just PUCT nodes;
+* deduplicating equivalent PUCT calls from the full-tree layer;
+* adaptive rollout counts per leaf;
+* collecting training examples from internal mature PUCT nodes;
+* using progressive widening;
+* depth-decayed exploration;
+* tuning exploration factor, rollout bounds, and mature-node thresholds.
+ */}

@@ -13,7 +13,10 @@ nav_depth: 2
 ---
 {/* TODO: Improve title and summary */}
 
-{/* The concept is this: How can we simulate thousands of agents that are able to learn in realtime. What I mean by realtime is that we update quickly enough that it could be used in a game. We will be targeting 60FPS, so the total frame time is 16.667ms per frame. Since AI is not going to be the most expensive part of most games I need to ensure that I am not using more than 3-5ms per frame.
+{/*
+## many-little-minds
+
+The concept is this: How can we simulate thousands of agents that are able to learn in realtime. What I mean by realtime is that we update quickly enough that it could be used in a game. We will be targeting 60FPS, so the total frame time is 16.667ms per frame. Since AI is not going to be the most expensive part of most games I need to ensure that I am not using more than 3-5ms per frame.
 
 I want to figure out a way to use SIMD with an ECS approach to blast through a bunch of tiny recurrent network updates maybe 10-20 times per second. (Talk about how the decision-making speed of biological agents--like us--isn't actually that fast, so this speed is more that sufficient if the decisions are high level actions which are then executed by some sort of "agent controller").
 
@@ -31,7 +34,96 @@ The main issue with the lerp approach is that it makes it difficult to have per-
 
 In that case, we have to figure out how we can include the state with this optimization.
 
+NEW IDEA: We can just create a larger topology. The current topology that we are looking for similarity in is the sensory topology (what inputs each of the agents are receiving). We are just using the positional embedding of the 2D environment as a proxy for that topology, because they are very "related". (Fairly continuous mapping, if you want to look at it that way) Being close together in the 2d env usually means that the agents are getting similar information.
+
+However, we can just use the topology itself, along with an additional topology for the agent memory. We end up with a product space of memory_vector x sensory_vector. If you find similar agents in this space, then they will have similar outputs if they have the same policy (which all of our agents will).
+
+So the problem shifts to selecting good sampling points in this space, and then finding the lerp combination for each agent, in this space, and using that to construct the output vector.
+
+---
+
 For now, however, we will just be seeing how many independent agents we can get running.
+
+---
+
+How do we make them learn fast? There are two considerations here: One is that having a whole bunch of data is really good, so maximizing our number of agents.
+
+The other is that we want that data to be useful. Like we want to be able to say "wow good job!" or "boo you suck!" every time we use an agent to update the policy. If we just wait for the agents to encounter a raw reward (or base reward, something they find intrinsically valuable), then most data points won't actually be useful.
+
+Instead, we need to have some way of rewarding the agent for doing things that move it towards its goals. A standard approach is identifying intermediate goals, and then setting rewards for those intermediate goals.
+
+That is dumb. Dogwater. You can end up with agents that prioritize those intermediate goals over the final goal, because the final goal is too hard. You then enter the hell that is optimizing the values of all your intermediate goals so that the agents learn fast and dont act like dumb fucks. But then those values will change depending on the environment and so you have to rebalance them every time.
+
+Instead of doing that, we would like to learn what is good and what is bad for getting to our goal. Then we can learn to make smart decisions quickly by trying to do things that look good for achieving our goal, even if we haven't achieved it yet. (Another weakness of the other approach is that it requires winning or losing for the agents to learn anything. For example, if you have a bunch of zombie agents, and they don't manage to get to the player because they are dumb shits, then they won't actually update and learn anything, whereas this other approach allows them to realize that they are getting closer, and learn to do things that help them do that.)
+
+To do this, we can introduce a value model. This value model will try to guess how much reward (or punishment) we are in for, in the future, given our current state (both sensory input and memory). Then, when we are applying our learning to the policy, we reward actions that increase our value, and we penalize actions that decrease our value.
+
+Exploration factor: We probably want to introduce an exploration factor. This would be a tolerance for taking actions that are against the value function or policy. How do we have this be dynamic? Like, if we haven't been getting any rewards in a while, then we should start trying random shit. (Maybe we should just include a previous reward value that decays over time? And then the policy itself can learn to start trying other things if that value is low? Basically we want to introduce desperation)
+
+The value model will also be trained online, so there is no additional setup for the system. You just add the agents, and then let them interact with the environment. They will learn what is good and what is bad all by themselves.
+
+The value model also needs to have training values that are not just the raw values. So what do we do, another value model? Nope, we can just use itself. If we train the value model to predict its own future output, then the value model should eventually converge on being able to evaluate long term value which is consistent with the reward scheme.
+
+However, we do want to bias that value function toward the near term, because that will make training more stable. It is a lot easier to predict when a situation is short-term beneficial, than when it is long-term beneficial.
+
+Since the policy will be directly trained against the value model (plus the base rewards), the policy does not actually need an action history. The value model, however, does need an action history to train against.
+
+The action history length will be a hyperparameter. The value model will attempt to predict the value model outputs over the history length, discounted by a "planning" parameter: 0 < \beta < 1.
+
+For a state s_0
+V(s_0) = R(s_0) + bR(s_1) + b^2R(s_2) + ... + b^nV(s_n)
+Where V(s_n) will be approximated by the value model.
+
+So we will hold onto some length of states for the agents (the action that they took at each point does not matter, because the value function is for the current policy, which is an approximation of the future policy), and then each time step we will train the value function on what has happened over the course of that window, adjusting the value function slightly. 
+
+For the vast majority of cases, all of those R values in our buffer will be zero, because the agent didn't actually get any reward in that particular timestep.
+
+All we need to keep stored for us to do this is the memory_vector, the sensory_vector, and the base reward at that timestep. Then we will get a value model output for the current state, calculate what the value model output should have been for the state n steps in the past using the equation, and then apply that loss for our gradient descent step.
+
+The policy update values only need a "storage depth" of 1, because they are calculated using the value difference.
+
+So the total storage of our system is as follows:
+N - num agents
+M - memory size
+S - sensory size
+B - bit depth
+T - value search depth
+
+agent_state_ring = [N * (M + S) * B * T]
+agent_reward_ring = [N * B * T]
+agent_value_ring = [N * B * 2] // previous value and current value
+agent_previous_action = [N * u16]
+current_policy = ?
+current_value_model = ?
+
+---
+
+How do we get the memory to work?
+
+The memory will have different timescale "bins". For example, if the bin size is 4, then we might have a vector with the following decay parameters
+[0.01, 0.01, 0.01, 0.01, 0.1, 0.1, 0.1, 0.1, 0.5, 0.5, 0.5, 0.5]
+
+In reality, the decay parameters will be set using halflife, because then the scale is more understandable and easier to set/reason about. So the halflifes will likely go from say 0.5s all the way to 30s.
+
+Then, even though the decays are set, the "write speed" is not. The model itself will output 2 things:
+1. The actual memory value that should be stored
+2. The "strength" at which to store the memory (how hard do we want to modulate from the current value to the new value)
+
+    new = decay * old + strength * (new - decay * old)
+
+That way the agent can store something in long term memory after just a moment (e.g. they just briefly saw the player and watched them go around a corner or something)
+
+For training the memory, we need to use the ring, because the memory effects the next actions that the agent takes. So we need to train the memory output against the values we got from acting on the memory. For this reason, and because we don't want the memory segment to be super volatile, it will have a lower learning rate than the acting head.
+
+policy_body: low (based on learning a "representation" of the environment)
+exploration_head: low (based on learning types of scenarios)
+memory_head: low (based on learning a specific mapping)
+action_head: high (based on adapting to the current scenario)
+
+value_model: low (based on learning what is generally good and generally bad)
+
+Deciding how deep to run the memory head training step will be a matter of balancing learning speed with performance, because it is better to let the memory propagate further, so it can more quickly figure out what makes sense to store long term.
+
 */}
 
 ---

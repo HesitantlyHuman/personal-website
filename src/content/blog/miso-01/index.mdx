@@ -1,0 +1,45 @@
+---
+title: ""
+summary: ""
+date: "Dec 30 2026"
+draft: true
+tags:
+- Language Design
+- Compilers
+- Optimization
+- Parsing
+- Functional Programming
+nav_depth: 2
+---
+
+I've been designing a new programming language.
+
+(Insert some meme: "YOU WHAT?!")
+
+I know, I know, the horror! The hubris!
+
+While the exercise is mostly academic, I do admit to having some fantasies of grandeur occasionally.
+
+### But why?
+
+The kernel of this idea started almost 3 years ago. A friend and I were working with a large async codebase (in python unfortunately) which was getting a bit unwieldy.
+
+The two of us were fairly experienced, and understood why the codebase should be async, so we knew when to process sequentially, or when to `gather`, etc.
+
+We were not alone, however...
+
+Some of the less experience members of our team regularly didn't provide forking opportunities for the async runtime, introduced unnessecary sequential dependencies, or even imported syncronous libraries instead of using an exisiting async utility.
+
+(Toddler playing with blocks)
+
+After a while we found ourselves wondering, "What if it was impossible to not make something async, what if the language didn't let you?"
+
+We spent some time hypothesizing about a language that was fully concurrent, and what you would need to make such a language. I dove into learning about language design, discovering data dependencies, effect systems, and a whole new world of language features. Most modern languages don't want to touch this stuff with a 10-foot pole, but there are some really ideas down there.
+
+Eventually, life moved on and I dropped the project, but the idea (and the github repository) stuck around.
+
+### New me, same projects
+As I am learning I tend to do, I eventually came back to the idea. This time with more ambition, and zero additional skill to back me up.
+
+Why do we want concurrency? Because concurrency is fast. Because Moor's law only lives on in our unceasing march towards more cores.
+

@@ -1,0 +1,40 @@
+---
+title: ""
+summary: "How a critical flaw in my card engine algorithm stared me in the face for months."
+date: "Aug 11 2026"
+draft: true
+tags:
+- Monte Carlo Search Trees
+- PUCT
+- Machine Learning
+- Game Trees
+- Imperfect Information
+- Board Games
+nav_depth: 2
+---
+
+{/* TODO: link */}
+> [!NOTE]
+> If you are not familiar with my `monte-cardo` project, you may want to go check out this project post, or this blog post for some background information.
+> 
+> This blog post is intended to make sense without that background, but knowing how I got here may clarify some of the design decisions and general goals of the project.
+
+## Background
+For those unfamiliar, I have been building a Monte Carlo Tree Search (MCTS) program for the imperfect information ladder-shedding games Scum and The Great Dalmuti.
+
+The goal is to create the strongest player I could make, since I am interested in knowing just how deep the strategy of these games could go.
+
+The implementation uses PUCT (Polynomial Upper Confidence Trees) to incorporate heuristics into the search. This is the same algorithm which powered AlphaGo and AlphaZero.
+
+## The Three Stooges
+{/* TODO: give these better more pithy names */}
+### Updating Our Value Estimation with the Opponent's
+Failing to use our information about the game state update the value estimation. Used the opponent's imagined values (expectation of opponent value).
+
+
+### Leaking Information to Opponent Players During Rollouts
+Updating opponent PUCT nodes with a distribution of possible worlds bounded by one player's knowledge, slowly leaking information and allowing hypothetical opponents to optimize against player knowledge.
+
+
+### Reusing PUCT Cache Across Possible World Distributions
+Using the same Q values and action optimization when the underlying information has changed, making the distribution of worlds and eventual values different and invalidating the cache.

@@ -1,0 +1,53 @@
+---
+title: "Generating Magic Hypergraphs"
+summary: "Using group theory to create symmetric magic hypergraph puzzles"
+date: "Jun 18 2026"
+draft: true
+tags:
+- Hypergraphs
+- Monte Carlo
+- Markov Chains
+- Group Theory
+nav_depth: 2
+---
+
+{/* TODO: Improve title and summary and tags */}
+
+{/* The magic constant is Λ*/}
+
+{/* ## Generating Puzzles
+So far, I have just drawn out something, and then messed around until I found something interesting. It may be cool to try and generate nice puzzles.
+
+But what makes a nice puzzle:
+1. A nice puzzle should be challenging but possible. If there are too many ways for the vertices to be assigned values, then it isn't very fun, because you just kinda toss em in there. On the other hand, we do need the puzzle to be possible to solve.
+2. The second aspect is that the puzzle should be pleasing in some way. If it just feels random and arbitrary, then that will seem like the challenge is not earned or valuable, but instead imposed and punitive. For me, that means that we want interesting symmetry and structure.
+3. Finally, we want to limit complexity. Some amount of complexity will be natural from constraints 1 and 2, but unnecessary complexity is not fun either. If we can show the same concept in a puzzle of size 9 as we can in a puzzle of size 900, then we will prefer the puzzle of size 9. This also applies to the minimum solution values. If every solution to the puzzle requires a vertex value of at least 1000, then that is an undesirable trait in the puzzle.
+
+To evaluate the symmetry of the puzzle, we can view it as a hypergraph. A hypergraph is a graph-like object, in that it has vertices and edges, but it differs from a graph in that each edge can connect any number of vertices, instead of just 2. For our puzzle, the edges are the groups of "slots" which must sum to the target value (the target sum for all "groups" or "lines" in the puzzle).
+
+Now how do we evaluate the symmetry of a hypergraph? The most natural way to look at symmetries of many mathematical objects is through the lens of automorphisms. An automorphism is a mapping from the object to itself which preserves that objects structure. In the case of the hypergraph sum puzzles, the structure is our edges. So the automorphisms will be mappings from the vertices to the vertices (permutations of the vertices) which preserve edges.
+
+Once we have these automorphisms, we can use them to measure the "symmetric-ness" of the puzzle. (Number of Edge Orbits vs number of edges seems nice, Normalized average vertex orbit length, or something like that)
+
+> Sometimes, what we want is near symmetry, but not exact symmetry, especially if that asymmetric component is constraining the puzzle in an interesting way. We should set the symmetry score to be before introducing constraining defects.
+
+However, to generate the puzzle, it makes sense to do it the other way:
+
+1. Given the "size" of the puzzle (num vertices), first chose a set of one or more groups acting on those vertices.
+   
+   > For example: Cyclic symmetry, Dihedral symmetry, Block symmetry, some random ass symmetry, etc.
+
+    Then, build a set of all the imposed symmetries of our hypergraph, which we will keep constant as we build it.
+
+2. Next, begin generating the edges of our hypergraph. To do so, simply select two vertices at random, and join them by an edge. Then, apply each of our group actions (the symmetries) to this new edge, to generate the other required edges implied by the selected edge. (The edges orbit)
+
+Repeat this process of adding orbits until the puzzle breaks. (i.e. there is no longer a valid solution to the puzzle)
+
+3. Break the puzzle symmetries to get it into the range of number of solutions that we want.
+
+    You do this by making small edits to the overconstrained and underconstrained puzzles to try and loosen or restrict them, respectively.
+
+    As you make these edits, puzzles that are considered valid can be entered into a database.
+
+
+The question is this: Do I want to go into all the effort of designing this and generating a bunch of puzzles? */}

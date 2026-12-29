@@ -459,7 +459,9 @@ It works like this:
     | * ? * ? * ? * ? * ? * ? * |
     ```
 
-2. Now, sample a list of integers equal to the number of urns minus 1. Each of these numbers will represent a position in the string, so they need to be in the range $[0, \text{bins} + 2]$ inclusive. It is ok if these numbers repeat, that is how we get urns with zero balls.
+2. Now, sample a list of integers whose length is equal to the number of urns minus 1. We need to set a "start" for each urn after the first, since the first urn will start at 0.
+
+    Each of these numbers will represent a position in the string, so they need to be in the range $[0, \text{stars}]$ inclusive. It is ok if these numbers repeat, that is how we get urns with zero balls.
 
     ```txt copy=false
     3, 1, 3, 7
@@ -483,6 +485,7 @@ So how do we use the stars-and-bars approach for our 2d problems? If we can get 
 
 While I did try in vain to figure out a way that I could replicate the simplicity of stars-and-bars, I wasn't able to. The ideal would be just using the same approach: If we could sample $(N-1)\times (M-1)$ total numbers, and then sort them in a way that would preserve all of our margins, then we'd be on our way.
 
+{/* Difficult sentence? */}
 While not the only problem, one of the largest problems that an approach like that would face is that not every selection of $(N-1)\times (M-1)$ integers which are less than the total mass can even form a valid solution to the possible world problem.
 
 <details>
